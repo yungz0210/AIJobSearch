@@ -1,0 +1,229 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  FileText,
+  Mic,
+  Radar,
+  Settings,
+  Sparkles,
+  Target,
+  Zap,
+} from "lucide-react";
+import type { ProviderId, ProviderKeys } from "@/lib/ai-router";
+import type { EmployabilityRoadmap, MarketDemandReport } from "@/lib/schemas";
+import { EmployabilityView } from "./EmployabilityView";
+import { InterviewView } from "./InterviewView";
+import { MarketRadarView } from "./MarketRadarView";
+import { SettingsModal } from "./SettingsModal";
+import { StudioView } from "./StudioView";
+import type { NavTab, ProviderStatusInfo } from "./types";
+
+const STORAGE_KEYS = {
+  resume: "aijobsearch_base_resume",
+  keys: "aijobsearch_provider_keys",
+  preferred: "aijobsearch_preferred_provider",
+};
+
+const NAV_ITEMS: Array<{ id: NavTab; label: string; subtitle: string; icon: typeof FileText }> = [
+  { id: "studio", label: "Application Studio", subtitle: "Tailored Resume & Cover Letter", icon: FileText },
+  { id: "market", label: "Market Radar", subtitle: "Skill Pulse & Salary Intel", icon: Radar },
+  { id: "employability", label: "Employability", subtitle: "80/20 Gaps & 30/60/90 Sprints", icon: Target },
+  { id: "interview", label: "Interview Simulator", subtitle: "Tough Gap STAR Drills", icon: Mic },
+];
+
+export function AppShell() {
+  const [activeTab, setActiveTab] = useState<NavTab>("studio");
+  const [baseResume, setBaseResume] = useState("");
+  const [providerKeys, setProviderKeys] = useState<ProviderKeys>({});
+  const [preferredProvider, setPreferredProvider] = useState<ProviderId | "auto">("auto");
+  const [marketReport, setMarketReport] = useState<MarketDemandReport | null>(null);
+  const [roadmap, setRoadmap] = useState<EmployabilityRoadmap | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statuses, setStatuses] = useState<ProviderStatusInfo[]>([]);
+  const [refreshingStatuses, setRefreshingStatuses] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Hydrate from localStorage
+  useEffect(() => {
+    try {
+      const savedResume = localStorage.getItem(STORAGE_KEYS.resume);
+      if (savedResume) setBaseResume(savedResume);
+
+      const savedKeys = localStorage.getItem(STORAGE_KEYS.keys);
+      if (savedKeys) setProviderKeys(JSON.parse(savedKeys) as ProviderKeys);
+
+      const savedPref = localStorage.getItem(STORAGE_KEYS.preferred) as ProviderId | "auto" | null;
+      if (savedPref) setPreferredProvider(savedPref);
+    } catch {
+      // ignore storage errors
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  // Persist to localStorage after hydration
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.resume, baseResume);
+    } catch {
+      // ignore
+    }
+  }, [baseResume, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.keys, JSON.stringify(providerKeys));
+      localStorage.setItem(STORAGE_KEYS.preferred, preferredProvider);
+    } catch {
+      // ignore
+    }
+  }, [providerKeys, preferredProvider, hydrated]);
+
+  const refreshStatuses = useCallback(async () => {
+    setRefreshingStatuses(true);
+    try {
+      const res = await fetch("/api/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ providerKeys }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { providers: ProviderStatusInfo[] };
+        setStatuses(data.providers);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setRefreshingStatuses(false);
+    }
+  }, [providerKeys]);
+
+  useEffect(() => {
+    if (hydrated) {
+      refreshStatuses();
+    }
+  }, [hydrated, refreshStatuses]);
+
+  const readyCount = statuses.filter((s) => s.configuredTotal).length;
+
+  const sharedProps = {
+    baseResume,
+    setBaseResume,
+    providerKeys,
+    preferredProvider,
+    marketReport,
+    setMarketReport,
+    roadmap,
+    setRoadmap,
+    openSettings: () => setSettingsOpen(true),
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <div className="mx-auto flex max-w-7xl flex-col lg:flex-row">
+        {/* Sidebar */}
+        <aside className="border-b border-slate-200 bg-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r">
+          <div className="flex items-center justify-between px-5 py-4 lg:border-b lg:border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold leading-tight text-slate-900">AI Job Search</p>
+                <p className="text-[11px] font-medium text-slate-500">Career Acceleration Studio</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 lg:hidden"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              AI ({readyCount}/4)
+            </button>
+          </div>
+
+          <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:gap-1.5 lg:p-4">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveTab(item.id)}
+                  className={`flex shrink-0 items-center gap-3 rounded-xl px-3.5 py-2.5 text-left transition ${
+                    active
+                      ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? "text-blue-600" : "text-slate-400"}`} />
+                  <div>
+                    <p className="text-sm font-semibold leading-tight">{item.label}</p>
+                    <p className="hidden text-[11px] text-slate-500 lg:block">{item.subtitle}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Desktop AI Router Status Footer */}
+          <div className="hidden border-t border-slate-200 p-4 lg:block">
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-blue-300 hover:bg-blue-50/40"
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <Zap className="h-3.5 w-3.5 text-blue-600" />
+                  Free AI Fallback Router
+                </span>
+                <Settings className="h-3.5 w-3.5 text-slate-400" />
+              </div>
+              <div className="mt-2 flex items-center gap-2">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    readyCount > 0 ? "bg-emerald-500" : "bg-amber-500"
+                  }`}
+                />
+                <span className="text-xs font-medium text-slate-600">
+                  {readyCount > 0
+                    ? `${readyCount} of 4 free providers ready`
+                    : "Click to add a free AI key"}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-400">
+                Gemini → OpenRouter → Groq → Cerebras
+              </p>
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="min-w-0 flex-1 p-5 sm:p-8">
+          {activeTab === "studio" && <StudioView {...sharedProps} />}
+          {activeTab === "market" && <MarketRadarView {...sharedProps} />}
+          {activeTab === "employability" && <EmployabilityView {...sharedProps} />}
+          {activeTab === "interview" && <InterviewView {...sharedProps} />}
+        </main>
+      </div>
+
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => {
+          setSettingsOpen(false);
+          refreshStatuses();
+        }}
+        providerKeys={providerKeys}
+        setProviderKeys={setProviderKeys}
+        preferredProvider={preferredProvider}
+        setPreferredProvider={setPreferredProvider}
+        statuses={statuses}
+        onRefreshStatuses={refreshStatuses}
+        refreshing={refreshingStatuses}
+      />
+    </div>
+  );
+}
