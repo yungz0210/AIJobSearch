@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Mic, Send, Sparkles } from "lucide-react";
-import type { InterviewEvaluation } from "@/lib/schemas";
-import type { SharedAppProps } from "./types";
+import type { EmployabilityRoadmap, InterviewEvaluation } from "@/lib/schemas";
+import { safeJson, type SharedAppProps } from "./types";
 
 export function InterviewView({
   baseResume,
@@ -36,9 +36,9 @@ export function InterviewView({
           preferredProvider,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ roadmap: EmployabilityRoadmap }>(res);
       if (!res.ok) throw new Error(data.error || "Failed to generate gap questions");
-      setRoadmap(data.roadmap);
+      if (data.roadmap) setRoadmap(data.roadmap);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to generate gap questions");
     } finally {
@@ -66,9 +66,11 @@ export function InterviewView({
           preferredProvider,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ evaluation: InterviewEvaluation }>(res);
       if (!res.ok) throw new Error(data.error || "Evaluation failed");
-      setEvaluations((prev) => ({ ...prev, [idx]: data.evaluation }));
+      if (data.evaluation) {
+        setEvaluations((prev) => ({ ...prev, [idx]: data.evaluation }));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Evaluation failed");
     } finally {
@@ -113,7 +115,7 @@ export function InterviewView({
               type="text"
               value={customRole}
               onChange={(e) => setCustomRole(e.target.value)}
-              className="min-w-[260px] flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+              className="w-full flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none sm:w-auto sm:min-w-[260px]"
             />
             <button
               onClick={handleGenerateQuestions}

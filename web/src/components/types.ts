@@ -1,4 +1,6 @@
+import type React from "react";
 import type { ProviderId, ProviderKeys, RouterMeta } from "@/lib/ai-router";
+import type { JobListing, SourceStatus } from "@/lib/job-search";
 import type {
   CoverLetterPayload,
   EmployabilityRoadmap,
@@ -48,6 +50,12 @@ export interface SharedAppProps {
   setSelectedJobText: (val: string) => void;
   selectedJobUrl: string;
   setSelectedJobUrl: (val: string) => void;
+  studioResult: StudioResult | null;
+  setStudioResult: (r: StudioResult | null) => void;
+  jobSearchJobs: JobListing[];
+  setJobSearchJobs: React.Dispatch<React.SetStateAction<JobListing[]>>;
+  jobSearchStatuses: SourceStatus[];
+  setJobSearchStatuses: (s: SourceStatus[]) => void;
   marketCorpus: string;
   setMarketCorpus: (val: string) => void;
   navigateTo: (tab: NavTab) => void;
@@ -58,4 +66,13 @@ export interface SharedAppProps {
   roadmap: EmployabilityRoadmap | null;
   setRoadmap: (r: EmployabilityRoadmap | null) => void;
   openSettings: () => void;
+}
+
+export async function safeJson<T>(res: Response): Promise<T & { error?: string }> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T & { error?: string };
+  } catch {
+    throw new Error(`Server returned HTTP ${res.status}: ${text.slice(0, 180) || res.statusText}`);
+  }
 }

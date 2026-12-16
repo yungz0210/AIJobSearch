@@ -16,7 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { JobListing, JobSource, SourceStatus } from "@/lib/job-search";
-import type { SharedAppProps } from "./types";
+import { safeJson, type SharedAppProps } from "./types";
 
 const LOCATION_PRESETS = [
   "Kuala Lumpur, Malaysia",
@@ -38,6 +38,10 @@ const SOURCE_OPTIONS: Array<{ id: JobSource; label: string }> = [
 export function JobSearchView({
   setSelectedJobText,
   setSelectedJobUrl,
+  jobSearchJobs: jobs,
+  setJobSearchJobs: setJobs,
+  jobSearchStatuses: sourceStatuses,
+  setJobSearchStatuses: setSourceStatuses,
   setMarketCorpus,
   navigateTo,
 }: SharedAppProps) {
@@ -48,8 +52,6 @@ export function JobSearchView({
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [jobs, setJobs] = useState<JobListing[]>([]);
-  const [sourceStatuses, setSourceStatuses] = useState<SourceStatus[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
   const [tailoringId, setTailoringId] = useState<string | null>(null);
@@ -79,11 +81,7 @@ export function JobSearchView({
           limit: 10,
         }),
       });
-      const data = (await res.json()) as {
-        jobs?: JobListing[];
-        sourceStatuses?: SourceStatus[];
-        error?: string;
-      };
+      const data = await safeJson<{ jobs?: JobListing[]; sourceStatuses?: SourceStatus[] }>(res);
       if (!res.ok) throw new Error(data.error || "Job search failed");
       setJobs(data.jobs || []);
       setSourceStatuses(data.sourceStatuses || []);
@@ -103,7 +101,7 @@ export function JobSearchView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ source: job.source, jobId: job.jobId, url: job.url }),
     });
-    const data = (await res.json()) as { description?: string; error?: string };
+    const data = await safeJson<{ description?: string }>(res);
     if (!res.ok || !data.description) {
       throw new Error(data.error || "Could not load job description");
     }
@@ -339,7 +337,7 @@ export function JobSearchView({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                     <a
                       href={job.url}
                       target="_blank"
@@ -362,7 +360,7 @@ export function JobSearchView({
                       type="button"
                       onClick={() => handleTailor(job)}
                       disabled={isTailoring}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60 sm:flex-initial"
                     >
                       {isTailoring ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />

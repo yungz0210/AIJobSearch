@@ -12,7 +12,15 @@ import {
   Target,
 } from "lucide-react";
 import type { RouterMeta } from "@/lib/ai-router";
-import type { SharedAppProps } from "./types";
+import type { EmployabilityRoadmap } from "@/lib/schemas";
+import { safeJson, type SharedAppProps } from "./types";
+
+function resolveResourceHref(rawUrl: string, fallbackTitle: string): string {
+  const trimmed = rawUrl.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(trimmed)) return `https://${trimmed}`;
+  return `https://www.google.com/search?q=${encodeURIComponent(trimmed || fallbackTitle)}`;
+}
 
 export function EmployabilityView({
   baseResume,
@@ -51,7 +59,7 @@ export function EmployabilityView({
           preferredProvider,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ roadmap: EmployabilityRoadmap; meta: RouterMeta }>(res);
       if (!res.ok) throw new Error(data.error || "Roadmap generation failed");
       setRoadmap(data.roadmap);
       setMeta(data.meta);
@@ -210,9 +218,9 @@ export function EmployabilityView({
                         <div key={rIdx} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                           <div className="flex items-start justify-between gap-2">
                             <p className="text-sm font-semibold text-slate-900">{res.title}</p>
-                            {res.search_url && (
+                            {(res.search_url || res.title) && (
                               <a
-                                href={res.search_url.startsWith("http") ? res.search_url : `https://${res.search_url}`}
+                                href={resolveResourceHref(res.search_url || "", `${res.title} ${res.provider}`)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="shrink-0 text-blue-600 hover:text-blue-800"

@@ -21,7 +21,7 @@ import type {
   ReviewFeedback,
   TailoredResumePayload,
 } from "@/lib/schemas";
-import type { SharedAppProps, StepTrace, StudioResult } from "./types";
+import { safeJson, type SharedAppProps, type StepTrace } from "./types";
 
 function triggerDownload(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -33,10 +33,11 @@ function triggerDownload(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-function openPrintWindow(html: string) {
+function openPrintWindow(html: string, fallbackFilename: string) {
   const win = window.open("", "_blank", "width=900,height=1050");
   if (!win) {
-    alert("Please allow pop-ups to print or save as PDF.");
+    // Mobile browsers often block pop-ups; fall back to HTML download
+    triggerDownload(fallbackFilename, html, "text/html");
     return;
   }
   win.document.open();
@@ -46,15 +47,6 @@ function openPrintWindow(html: string) {
   setTimeout(() => win.print(), 350);
 }
 
-async function safeJson<T>(res: Response): Promise<T & { error?: string }> {
-  const text = await res.text();
-  try {
-    return JSON.parse(text) as T & { error?: string };
-  } catch {
-    throw new Error(`Server returned HTTP ${res.status}: ${text.slice(0, 180) || res.statusText}`);
-  }
-}
-
 export function StudioView({
   baseResume,
   setBaseResume,
@@ -62,6 +54,8 @@ export function StudioView({
   setSelectedJobText: setJobInput,
   selectedJobUrl: jobUrl,
   setSelectedJobUrl: setJobUrl,
+  studioResult: result,
+  setStudioResult: setResult,
   navigateTo,
   providerKeys,
   preferredProvider,
@@ -74,7 +68,6 @@ export function StudioView({
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ label: string; pct: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<StudioResult | null>(null);
   const [previewTab, setPreviewTab] = useState<"resume" | "cover" | "analysis">("resume");
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -321,7 +314,7 @@ export function StudioView({
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Resume Card */}
         <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 text-blue-600" />
               <h2 className="font-semibold text-slate-900">1. Your Base Resume</h2>
@@ -346,7 +339,7 @@ export function StudioView({
 
         {/* Job Card */}
         <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-blue-600" />
               <h2 className="font-semibold text-slate-900">2. Target Job Posting</h2>
@@ -361,7 +354,7 @@ export function StudioView({
             </button>
           </div>
 
-          <div className="mb-2 flex gap-2">
+          <div className="mb-2 flex flex-col gap-2 sm:flex-row">
             <input
               type="url"
               value={jobUrl}
@@ -520,8 +513,8 @@ export function StudioView({
 
           {/* Preview & Export Container */}
           <div className="rounded-2xl border border-slate-200 bg-white shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-              <div className="flex gap-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-3.5 py-3 sm:px-5">
+              <div className="flex flex-wrap gap-1">
                 {(
                   [
                     ["resume", "Tailored 1-Page Resume"],
@@ -549,7 +542,10 @@ export function StudioView({
                   <button
                     type="button"
                     onClick={() =>
-                      openPrintWindow(previewTab === "resume" ? result.resumeHtml : result.coverLetterHtml)
+                      openPrintWindow(
+                        previewTab === "resume" ? result.resumeHtml : result.coverLetterHtml,
+                        previewTab === "resume" ? "tailored_resume.html" : "cover_letter.html"
+                      )
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
                   >
@@ -586,12 +582,12 @@ export function StudioView({
               )}
             </div>
 
-            <div className="p-5">
+            <div className="p-3 sm:p-5">
               {previewTab === "resume" && (
                 <iframe
                   title="Tailored Resume Preview"
                   srcDoc={result.resumeHtml}
-                  className="h-[780px] w-full rounded-xl border border-slate-200 bg-white"
+                  className="h-[500px] w-full rounded-xl border border-slate-200 bg-white sm:h-[740px]"
                 />
               )}
 
@@ -599,7 +595,7 @@ export function StudioView({
                 <iframe
                   title="Cover Letter Preview"
                   srcDoc={result.coverLetterHtml}
-                  className="h-[680px] w-full rounded-xl border border-slate-200 bg-white"
+                  className="h-[460px] w-full rounded-xl border border-slate-200 bg-white sm:h-[660px]"
                 />
               )}
 

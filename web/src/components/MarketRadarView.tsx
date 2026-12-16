@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { AlertTriangle, Building2, Loader2, Radar, TrendingUp, Wallet } from "lucide-react";
 import type { RouterMeta } from "@/lib/ai-router";
-import type { SharedAppProps } from "./types";
+import type { MarketDemandReport } from "@/lib/schemas";
+import { safeJson, type SharedAppProps } from "./types";
 
 const LOCATION_PRESETS = [
   "Kuala Lumpur, Malaysia",
@@ -46,7 +47,7 @@ export function MarketRadarView({
           preferredProvider,
         }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ report: MarketDemandReport; meta: RouterMeta }>(res);
       if (!res.ok) throw new Error(data.error || "Market scan failed");
       setMarketReport(data.report);
       setMeta(data.meta);
@@ -175,8 +176,8 @@ export function MarketRadarView({
                   const barColor = isCore ? "bg-rose-500" : isEmerging ? "bg-emerald-500" : "bg-blue-600";
                   return (
                     <div key={idx} className="space-y-1">
-                      <div className="flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-slate-900">{s.skill_name}</span>
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">
                             {s.category}

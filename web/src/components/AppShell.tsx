@@ -12,6 +12,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { ProviderId, ProviderKeys } from "@/lib/ai-router";
+import type { JobListing, SourceStatus } from "@/lib/job-search";
 import type { EmployabilityRoadmap, MarketDemandReport } from "@/lib/schemas";
 import { EmployabilityView } from "./EmployabilityView";
 import { InterviewView } from "./InterviewView";
@@ -19,7 +20,7 @@ import { JobSearchView } from "./JobSearchView";
 import { MarketRadarView } from "./MarketRadarView";
 import { SettingsModal } from "./SettingsModal";
 import { StudioView } from "./StudioView";
-import type { NavTab, ProviderStatusInfo } from "./types";
+import type { NavTab, ProviderStatusInfo, StudioResult } from "./types";
 
 const STORAGE_KEYS = {
   resume: "aijobsearch_base_resume",
@@ -40,6 +41,9 @@ export function AppShell() {
   const [baseResume, setBaseResume] = useState("");
   const [selectedJobText, setSelectedJobText] = useState("");
   const [selectedJobUrl, setSelectedJobUrl] = useState("");
+  const [studioResult, setStudioResult] = useState<StudioResult | null>(null);
+  const [jobSearchJobs, setJobSearchJobs] = useState<JobListing[]>([]);
+  const [jobSearchStatuses, setJobSearchStatuses] = useState<SourceStatus[]>([]);
   const [marketCorpus, setMarketCorpus] = useState("");
   const [providerKeys, setProviderKeys] = useState<ProviderKeys>({});
   const [preferredProvider, setPreferredProvider] = useState<ProviderId | "auto">("auto");
@@ -50,22 +54,47 @@ export function AppShell() {
   const [refreshingStatuses, setRefreshingStatuses] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
-  // Hydrate from localStorage
+  // Hydrate from localStorage asynchronously and fetch initial provider statuses once
   useEffect(() => {
-    try {
-      const savedResume = localStorage.getItem(STORAGE_KEYS.resume);
-      if (savedResume) setBaseResume(savedResume);
+    let active = true;
+    Promise.resolve().then(async () => {
+      if (!active) return;
+      let loadedKeys: ProviderKeys = {};
+      try {
+        const savedResume = localStorage.getItem(STORAGE_KEYS.resume);
+        if (savedResume) setBaseResume(savedResume);
 
-      const savedKeys = localStorage.getItem(STORAGE_KEYS.keys);
-      if (savedKeys) setProviderKeys(JSON.parse(savedKeys) as ProviderKeys);
+        const savedKeys = localStorage.getItem(STORAGE_KEYS.keys);
+        if (savedKeys) {
+          loadedKeys = JSON.parse(savedKeys) as ProviderKeys;
+          setProviderKeys(loadedKeys);
+        }
 
-      const savedPref = localStorage.getItem(STORAGE_KEYS.preferred) as ProviderId | "auto" | null;
-      if (savedPref) setPreferredProvider(savedPref);
-    } catch {
-      // ignore storage errors
-    } finally {
-      setHydrated(true);
-    }
+        const savedPref = localStorage.getItem(STORAGE_KEYS.preferred) as ProviderId | "auto" | null;
+        if (savedPref) setPreferredProvider(savedPref);
+      } catch {
+        // ignore storage errors
+      } finally {
+        if (active) setHydrated(true);
+      }
+
+      try {
+        const res = await fetch("/api/providers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ providerKeys: loadedKeys }),
+        });
+        if (res.ok && active) {
+          const data = (await res.json()) as { providers: ProviderStatusInfo[] };
+          setStatuses(data.providers);
+        }
+      } catch {
+        // ignore network errors during initial status check
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Persist to localStorage after hydration
@@ -107,12 +136,6 @@ export function AppShell() {
     }
   }, [providerKeys]);
 
-  useEffect(() => {
-    if (hydrated) {
-      refreshStatuses();
-    }
-  }, [hydrated, refreshStatuses]);
-
   const readyCount = statuses.filter((s) => s.configuredTotal).length;
 
   const sharedProps = {
@@ -122,6 +145,12 @@ export function AppShell() {
     setSelectedJobText,
     selectedJobUrl,
     setSelectedJobUrl,
+    studioResult,
+    setStudioResult,
+    jobSearchJobs,
+    setJobSearchJobs,
+    jobSearchStatuses,
+    setJobSearchStatuses,
     marketCorpus,
     setMarketCorpus,
     navigateTo: setActiveTab,
@@ -135,11 +164,11 @@ export function AppShell() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900">
       <div className="mx-auto flex max-w-7xl flex-col lg:flex-row">
         {/* Sidebar */}
         <aside className="border-b border-slate-200 bg-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r">
-          <div className="flex items-center justify-between px-5 py-4 lg:border-b lg:border-slate-100">
+          <div className="flex items-center justify-between px-4 py-3.5 sm:px-5 sm:py-4 lg:border-b lg:border-slate-100">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
                 <Sparkles className="h-5 w-5" />
@@ -150,6 +179,7 @@ export function AppShell() {
               </div>
             </div>
             <button
+              type="button"
               onClick={() => setSettingsOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 lg:hidden"
             >
@@ -165,8 +195,9 @@ export function AppShell() {
               return (
                 <button
                   key={item.id}
+                  type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex shrink-0 items-center gap-3 rounded-xl px-3.5 py-2.5 text-left transition ${
+                  className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left transition sm:gap-3 sm:px-3.5 sm:py-2.5 ${
                     active
                       ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200"
                       : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -174,7 +205,7 @@ export function AppShell() {
                 >
                   <Icon className={`h-4 w-4 shrink-0 ${active ? "text-blue-600" : "text-slate-400"}`} />
                   <div>
-                    <p className="text-sm font-semibold leading-tight">{item.label}</p>
+                    <p className="text-xs font-semibold leading-tight sm:text-sm">{item.label}</p>
                     <p className="hidden text-[11px] text-slate-500 lg:block">{item.subtitle}</p>
                   </div>
                 </button>
@@ -185,6 +216,7 @@ export function AppShell() {
           {/* Desktop AI Router Status Footer */}
           <div className="hidden border-t border-slate-200 p-4 lg:block">
             <button
+              type="button"
               onClick={() => setSettingsOpen(true)}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-blue-300 hover:bg-blue-50/40"
             >
@@ -215,7 +247,7 @@ export function AppShell() {
         </aside>
 
         {/* Main Content */}
-        <main className="min-w-0 flex-1 p-5 sm:p-8">
+        <main className="min-w-0 flex-1 p-3.5 sm:p-6 lg:p-8">
           {activeTab === "jobs" && <JobSearchView {...sharedProps} />}
           {activeTab === "studio" && <StudioView {...sharedProps} />}
           {activeTab === "market" && <MarketRadarView {...sharedProps} />}
