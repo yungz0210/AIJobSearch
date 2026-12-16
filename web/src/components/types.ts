@@ -9,7 +9,7 @@ import type {
   TailoredResumePayload,
 } from "@/lib/schemas";
 
-export type NavTab = "studio" | "market" | "employability" | "interview";
+export type NavTab = "jobs" | "studio" | "market" | "employability" | "interview";
 
 export interface ProviderStatusInfo {
   id: ProviderId;
@@ -44,6 +44,13 @@ export interface StudioResult {
 export interface SharedAppProps {
   baseResume: string;
   setBaseResume: (val: string) => void;
+  selectedJobText: string;
+  setSelectedJobText: (val: string) => void;
+  selectedJobUrl: string;
+  setSelectedJobUrl: (val: string) => void;
+  marketCorpus: string;
+  setMarketCorpus: (val: string) => void;
+  navigateTo: (tab: NavTab) => void;
   providerKeys: ProviderKeys;
   preferredProvider: ProviderId | "auto";
   marketReport: MarketDemandReport | null;

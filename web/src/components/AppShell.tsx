@@ -5,6 +5,7 @@ import {
   FileText,
   Mic,
   Radar,
+  Search,
   Settings,
   Sparkles,
   Target,
@@ -14,6 +15,7 @@ import type { ProviderId, ProviderKeys } from "@/lib/ai-router";
 import type { EmployabilityRoadmap, MarketDemandReport } from "@/lib/schemas";
 import { EmployabilityView } from "./EmployabilityView";
 import { InterviewView } from "./InterviewView";
+import { JobSearchView } from "./JobSearchView";
 import { MarketRadarView } from "./MarketRadarView";
 import { SettingsModal } from "./SettingsModal";
 import { StudioView } from "./StudioView";
@@ -26,6 +28,7 @@ const STORAGE_KEYS = {
 };
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; subtitle: string; icon: typeof FileText }> = [
+  { id: "jobs", label: "Job Finder", subtitle: "Live LinkedIn & Remote Boards", icon: Search },
   { id: "studio", label: "Application Studio", subtitle: "Tailored Resume & Cover Letter", icon: FileText },
   { id: "market", label: "Market Radar", subtitle: "Skill Pulse & Salary Intel", icon: Radar },
   { id: "employability", label: "Employability", subtitle: "80/20 Gaps & 30/60/90 Sprints", icon: Target },
@@ -35,6 +38,9 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; subtitle: string; icon: type
 export function AppShell() {
   const [activeTab, setActiveTab] = useState<NavTab>("studio");
   const [baseResume, setBaseResume] = useState("");
+  const [selectedJobText, setSelectedJobText] = useState("");
+  const [selectedJobUrl, setSelectedJobUrl] = useState("");
+  const [marketCorpus, setMarketCorpus] = useState("");
   const [providerKeys, setProviderKeys] = useState<ProviderKeys>({});
   const [preferredProvider, setPreferredProvider] = useState<ProviderId | "auto">("auto");
   const [marketReport, setMarketReport] = useState<MarketDemandReport | null>(null);
@@ -112,6 +118,13 @@ export function AppShell() {
   const sharedProps = {
     baseResume,
     setBaseResume,
+    selectedJobText,
+    setSelectedJobText,
+    selectedJobUrl,
+    setSelectedJobUrl,
+    marketCorpus,
+    setMarketCorpus,
+    navigateTo: setActiveTab,
     providerKeys,
     preferredProvider,
     marketReport,
@@ -203,6 +216,7 @@ export function AppShell() {
 
         {/* Main Content */}
         <main className="min-w-0 flex-1 p-5 sm:p-8">
+          {activeTab === "jobs" && <JobSearchView {...sharedProps} />}
           {activeTab === "studio" && <StudioView {...sharedProps} />}
           {activeTab === "market" && <MarketRadarView {...sharedProps} />}
           {activeTab === "employability" && <EmployabilityView {...sharedProps} />}

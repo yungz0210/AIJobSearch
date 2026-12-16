@@ -15,6 +15,8 @@ const LOCATION_PRESETS = [
 ];
 
 export function MarketRadarView({
+  marketCorpus,
+  setMarketCorpus,
   providerKeys,
   preferredProvider,
   marketReport,
@@ -23,7 +25,6 @@ export function MarketRadarView({
 }: SharedAppProps) {
   const [query, setQuery] = useState("AI & Full Stack Engineer");
   const [location, setLocation] = useState("Kuala Lumpur, Malaysia");
-  const [marketCorpus, setMarketCorpus] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<RouterMeta | null>(null);

@@ -2,17 +2,26 @@
 
 import { useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
   FileText,
   Globe,
   Loader2,
   Printer,
+  Search,
   Sparkles,
   Upload,
-  AlertTriangle,
 } from "lucide-react";
-import type { SharedAppProps, StudioResult } from "./types";
+import type { RouterMeta } from "@/lib/ai-router";
+import type {
+  CoverLetterPayload,
+  JobAnalysis,
+  MatchEvaluation,
+  ReviewFeedback,
+  TailoredResumePayload,
+} from "@/lib/schemas";
+import type { SharedAppProps, StepTrace, StudioResult } from "./types";
 
 function triggerDownload(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -37,19 +46,33 @@ function openPrintWindow(html: string) {
   setTimeout(() => win.print(), 350);
 }
 
+async function safeJson<T>(res: Response): Promise<T & { error?: string }> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T & { error?: string };
+  } catch {
+    throw new Error(`Server returned HTTP ${res.status}: ${text.slice(0, 180) || res.statusText}`);
+  }
+}
+
 export function StudioView({
   baseResume,
   setBaseResume,
+  selectedJobText: jobInput,
+  setSelectedJobText: setJobInput,
+  selectedJobUrl: jobUrl,
+  setSelectedJobUrl: setJobUrl,
+  navigateTo,
   providerKeys,
   preferredProvider,
   openSettings,
 }: SharedAppProps) {
-  const [jobInput, setJobInput] = useState("");
-  const [jobUrl, setJobUrl] = useState("");
+  const [urlNotice, setUrlNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [maxRefinements, setMaxRefinements] = useState(1);
   const [uploading, setUploading] = useState(false);
   const [scraping, setScraping] = useState(false);
   const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<{ label: string; pct: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<StudioResult | null>(null);
   const [previewTab, setPreviewTab] = useState<"resume" | "cover" | "analysis">("resume");
@@ -63,7 +86,7 @@ export function StudioView({
       const form = new FormData();
       form.append("file", file);
       const res = await fetch("/api/parse", { method: "POST", body: form });
-      const data = await res.json();
+      const data = await safeJson<{ text: string }>(res);
       if (!res.ok) throw new Error(data.error || "Failed to parse resume file");
       setBaseResume(data.text);
     } catch (err) {
@@ -74,53 +97,214 @@ export function StudioView({
     }
   };
 
-  const handleScrapeUrl = async () => {
-    if (!jobUrl.trim()) return;
+  const fetchJobFromUrl = async (targetUrl: string): Promise<string> => {
     setScraping(true);
+    setUrlNotice(null);
     setError(null);
     try {
       const res = await fetch("/api/parse", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: jobUrl.trim() }),
+        body: JSON.stringify({ url: targetUrl.trim() }),
       });
-      const data = await res.json();
+      const data = await safeJson<{ text: string; charCount: number }>(res);
       if (!res.ok) throw new Error(data.error || "Failed to scrape job URL");
       setJobInput(data.text);
+      setUrlNotice({
+        type: "ok",
+        text: `Loaded ${data.charCount.toLocaleString()} characters from URL.`,
+      });
+      return data.text;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "URL extraction failed");
+      const msg = err instanceof Error ? err.message : "URL extraction failed";
+      setUrlNotice({ type: "err", text: msg });
+      throw new Error(msg);
     } finally {
       setScraping(false);
     }
   };
 
+  const handleScrapeUrl = async () => {
+    if (!jobUrl.trim()) return;
+    try {
+      await fetchJobFromUrl(jobUrl.trim());
+    } catch {
+      // already shown in urlNotice
+    }
+  };
+
+  const callStep = async <T,>(payload: Record<string, unknown>): Promise<T> => {
+    const res = await fetch("/api/studio/step", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...payload,
+        providerKeys,
+        preferredProvider,
+      }),
+    });
+    const data = await safeJson<T>(res);
+    if (!res.ok) {
+      throw new Error(data.error || `Step ${String(payload.step)} failed`);
+    }
+    return data;
+  };
+
   const handleRunPipeline = async () => {
-    if (!baseResume.trim() || !jobInput.trim()) {
-      setError("Please provide both your base resume and a target job description (or URL).");
+    setError(null);
+
+    if (!baseResume.trim()) {
+      setError("Please upload or paste your base resume in Box 1 first.");
       return;
     }
+
+    let resolvedJobText = jobInput.trim();
+    if (!resolvedJobText && jobUrl.trim()) {
+      setRunning(true);
+      setProgress({ label: "Fetching job posting from URL...", pct: 8 });
+      try {
+        resolvedJobText = await fetchJobFromUrl(jobUrl.trim());
+      } catch (err) {
+        setRunning(false);
+        setProgress(null);
+        setError(err instanceof Error ? err.message : "Could not load job URL.");
+        return;
+      }
+    }
+
+    if (!resolvedJobText) {
+      setError("Please paste a job description (or enter a job URL) in Box 2 first.");
+      return;
+    }
+
+    // If user pasted a bare URL directly into the textarea, fetch it automatically
+    if (/^https?:\/\/\S+$/i.test(resolvedJobText)) {
+      setRunning(true);
+      setProgress({ label: "Fetching job posting from URL...", pct: 8 });
+      try {
+        resolvedJobText = await fetchJobFromUrl(resolvedJobText);
+      } catch (err) {
+        setRunning(false);
+        setProgress(null);
+        setError(err instanceof Error ? err.message : "Could not load job URL.");
+        return;
+      }
+    }
+
     setRunning(true);
-    setError(null);
+    const traces: StepTrace[] = [];
+
     try {
-      const res = await fetch("/api/studio/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          baseResume,
-          jobInput,
-          maxRefinements,
-          providerKeys,
-          preferredProvider,
-        }),
+      // Step 1: Analyze Job
+      setProgress({ label: "[1/5] Analyzing target job requirements...", pct: 18 });
+      const step1 = await callStep<{ jobAnalysis: JobAnalysis; meta: RouterMeta }>({
+        step: "analyze",
+        jobText: resolvedJobText,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Pipeline failed");
-      setResult(data as StudioResult);
+      traces.push({ step: "Pass 1A: Job Analysis", meta: step1.meta });
+
+      // Step 2: Evaluate Match
+      setProgress({ label: "[2/5] Evaluating candidate match & alignment strategy...", pct: 36 });
+      const step2 = await callStep<{ matchEvaluation: MatchEvaluation; meta: RouterMeta }>({
+        step: "match",
+        jobAnalysis: step1.jobAnalysis,
+        baseResume,
+      });
+      traces.push({ step: "Pass 1B: Match Evaluation", meta: step2.meta });
+
+      // Step 3: Draft Resume
+      setProgress({ label: "[3/5] Drafting ATS-optimized 1-page resume...", pct: 56 });
+      let step3 = await callStep<{
+        tailoredResume: TailoredResumePayload;
+        resumeHtml: string;
+        resumeMarkdown: string;
+        meta: RouterMeta;
+      }>({
+        step: "resume",
+        jobAnalysis: step1.jobAnalysis,
+        matchEvaluation: step2.matchEvaluation,
+        baseResume,
+      });
+      traces.push({ step: "Pass 2A: Draft Resume", meta: step3.meta });
+
+      // Step 4: Draft Cover Letter
+      setProgress({ label: "[4/5] Drafting tailored cover letter...", pct: 74 });
+      let step4 = await callStep<{
+        coverLetter: CoverLetterPayload;
+        coverLetterHtml: string;
+        coverLetterMarkdown: string;
+        meta: RouterMeta;
+      }>({
+        step: "cover",
+        jobAnalysis: step1.jobAnalysis,
+        matchEvaluation: step2.matchEvaluation,
+        tailoredResume: step3.tailoredResume,
+      });
+      traces.push({ step: "Pass 2B: Draft Cover Letter", meta: step4.meta });
+
+      // Step 5: ATS Review
+      setProgress({ label: "[5/5] Running ATS recruiter validation...", pct: 88 });
+      let step5 = await callStep<{ review: ReviewFeedback; meta: RouterMeta }>({
+        step: "review",
+        jobAnalysis: step1.jobAnalysis,
+        tailoredResume: step3.tailoredResume,
+        coverLetter: step4.coverLetter,
+      });
+      traces.push({ step: "Pass 3: ATS Review", meta: step5.meta });
+
+      // Optional Refinement Loop
+      let iteration = 0;
+      while ((!step5.review.pass_review || step5.review.ats_score < 85) && iteration < maxRefinements) {
+        iteration++;
+        setProgress({
+          label: `Refining application from ATS feedback (${step5.review.ats_score}% → target 85%+, pass ${iteration}/${maxRefinements})...`,
+          pct: 92,
+        });
+        step3 = await callStep({
+          step: "resume",
+          jobAnalysis: step1.jobAnalysis,
+          matchEvaluation: step2.matchEvaluation,
+          baseResume,
+          feedback: step5.review,
+        });
+        traces.push({ step: `Refinement ${iteration}: Resume`, meta: step3.meta });
+
+        step4 = await callStep({
+          step: "cover",
+          jobAnalysis: step1.jobAnalysis,
+          matchEvaluation: step2.matchEvaluation,
+          tailoredResume: step3.tailoredResume,
+          feedback: step5.review,
+        });
+        traces.push({ step: `Refinement ${iteration}: Cover Letter`, meta: step4.meta });
+
+        step5 = await callStep({
+          step: "review",
+          jobAnalysis: step1.jobAnalysis,
+          tailoredResume: step3.tailoredResume,
+          coverLetter: step4.coverLetter,
+        });
+        traces.push({ step: `Refinement ${iteration}: ATS Review`, meta: step5.meta });
+      }
+
+      setResult({
+        jobAnalysis: step1.jobAnalysis,
+        matchEvaluation: step2.matchEvaluation,
+        tailoredResume: step3.tailoredResume,
+        coverLetter: step4.coverLetter,
+        review: step5.review,
+        resumeHtml: step3.resumeHtml,
+        coverLetterHtml: step4.coverLetterHtml,
+        resumeMarkdown: step3.resumeMarkdown,
+        coverLetterMarkdown: step4.coverLetterMarkdown,
+        traces,
+      });
       setPreviewTab("resume");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Pipeline failed");
     } finally {
       setRunning(false);
+      setProgress(null);
     }
   };
 
@@ -132,20 +316,6 @@ export function StudioView({
           3-Pass Multi-Agent Pipeline: Job Extraction → Match Strategy → XYZ Resume &amp; Cover Letter → ATS Validation Loop.
         </p>
       </div>
-
-      {error && (
-        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-          <div className="flex-1">
-            <p className="font-medium">{error}</p>
-            {error.toLowerCase().includes("provider keys") && (
-              <button onClick={openSettings} className="mt-1.5 text-xs font-semibold text-red-700 underline">
-                Open Free AI Provider Settings →
-              </button>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Inputs Grid */}
       <div className="grid gap-5 lg:grid-cols-2">
@@ -169,25 +339,47 @@ export function StudioView({
             placeholder="Paste your base resume or CV here, or upload a .pdf / .docx / .md file above..."
             className="w-full flex-1 rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
           />
-          <p className="mt-2 text-xs text-slate-400">{baseResume.length.toLocaleString()} characters loaded (shared across all views)</p>
+          <p className="mt-2 text-xs text-slate-400">
+            {baseResume.length.toLocaleString()} characters loaded (shared across all views)
+          </p>
         </div>
 
         {/* Job Card */}
         <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="mb-3 flex items-center gap-2">
-            <Globe className="h-4 w-4 text-blue-600" />
-            <h2 className="font-semibold text-slate-900">2. Target Job Posting</h2>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Globe className="h-4 w-4 text-blue-600" />
+              <h2 className="font-semibold text-slate-900">2. Target Job Posting</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigateTo("jobs")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+            >
+              <Search className="h-3.5 w-3.5" />
+              Search Live Jobs →
+            </button>
           </div>
 
-          <div className="mb-3 flex gap-2">
+          <div className="mb-2 flex gap-2">
             <input
               type="url"
               value={jobUrl}
-              onChange={(e) => setJobUrl(e.target.value)}
+              onChange={(e) => {
+                setJobUrl(e.target.value);
+                if (urlNotice) setUrlNotice(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleScrapeUrl();
+                }
+              }}
               placeholder="Optional: Paste JobStreet, Greenhouse, Lever, or career URL..."
               className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
             />
             <button
+              type="button"
               onClick={handleScrapeUrl}
               disabled={scraping || !jobUrl.trim()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
@@ -196,11 +388,23 @@ export function StudioView({
             </button>
           </div>
 
+          {urlNotice && (
+            <p
+              className={`mb-2 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                urlNotice.type === "ok"
+                  ? "bg-emerald-50 text-emerald-700"
+                  : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+              }`}
+            >
+              {urlNotice.text}
+            </p>
+          )}
+
           <textarea
             value={jobInput}
             onChange={(e) => setJobInput(e.target.value)}
             rows={8}
-            placeholder="Paste the full job description here (or fetch from URL above)..."
+            placeholder="Paste the full job description here (or enter a URL above and click Fetch URL)..."
             className="w-full flex-1 rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
           />
 
@@ -219,6 +423,7 @@ export function StudioView({
             </label>
 
             <button
+              type="button"
               onClick={handleRunPipeline}
               disabled={running}
               className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
@@ -226,7 +431,7 @@ export function StudioView({
               {running ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Running Multi-Agent Pipeline...
+                  Running...
                 </>
               ) : (
                 <>
@@ -238,6 +443,46 @@ export function StudioView({
           </div>
         </div>
       </div>
+
+      {/* Live Step Progress */}
+      {progress && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4">
+          <div className="flex items-center justify-between text-xs font-semibold text-blue-900">
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+              {progress.label}
+            </span>
+            <span>{progress.pct}%</span>
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-blue-100">
+            <div
+              className="h-full rounded-full bg-blue-600 transition-all duration-300"
+              style={{ width: `${progress.pct}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Inline Error Banner (placed right below the inputs & Run button so it's always visible) */}
+      {error && (
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+          <div className="flex-1">
+            <p className="font-medium">{error}</p>
+            {(error.toLowerCase().includes("provider keys") ||
+              error.toLowerCase().includes("exhausted") ||
+              error.toLowerCase().includes("api")) && (
+              <button
+                type="button"
+                onClick={openSettings}
+                className="mt-1.5 text-xs font-semibold text-red-700 underline"
+              >
+                Open Free AI Provider Settings →
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Results */}
       {result && (
@@ -269,9 +514,7 @@ export function StudioView({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500">
-                {result.traces.length} AI passes completed
-              </p>
+              <p className="text-xs text-slate-500">{result.traces.length} AI passes completed</p>
             </div>
           </div>
 
@@ -288,6 +531,7 @@ export function StudioView({
                 ).map(([id, label]) => (
                   <button
                     key={id}
+                    type="button"
                     onClick={() => setPreviewTab(id)}
                     className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                       previewTab === id
@@ -303,6 +547,7 @@ export function StudioView({
               {previewTab !== "analysis" && (
                 <div className="flex flex-wrap gap-2">
                   <button
+                    type="button"
                     onClick={() =>
                       openPrintWindow(previewTab === "resume" ? result.resumeHtml : result.coverLetterHtml)
                     }
@@ -312,6 +557,7 @@ export function StudioView({
                     Print / Save PDF
                   </button>
                   <button
+                    type="button"
                     onClick={() =>
                       triggerDownload(
                         previewTab === "resume" ? "tailored_resume.html" : "cover_letter.html",
@@ -324,6 +570,7 @@ export function StudioView({
                     <Download className="h-3.5 w-3.5" /> HTML
                   </button>
                   <button
+                    type="button"
                     onClick={() =>
                       triggerDownload(
                         previewTab === "resume" ? "tailored_resume.md" : "cover_letter.md",
@@ -394,7 +641,6 @@ export function StudioView({
                     )}
                   </div>
 
-                  {/* Router Fallback Trace */}
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
                       Free AI Router Execution Trace

@@ -18,7 +18,7 @@ export interface RouterOptions {
 export interface AttemptTrace {
   provider: ProviderId;
   model: string;
-  status: "success" | "cooldown_skipped" | "rate_limited" | "auth_error" | "parse_error" | "error";
+  status: "success" | "cooldown_skipped" | "rate_limited" | "timeout" | "auth_error" | "parse_error" | "error";
   detail?: string;
   latencyMs?: number;
 }
@@ -45,7 +45,7 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     label: "Google Gemini",
     description: "Free tier via Google AI Studio (supports comma-separated key rotation)",
     freeSignupUrl: "https://aistudio.google.com/app/apikey",
-    models: ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash-lite"],
+    models: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash"],
   },
   {
     id: "openrouter",
@@ -229,7 +229,7 @@ async function callGemini(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(22_000),
   });
 
   if (!res.ok) {
@@ -283,7 +283,7 @@ async function callOpenAICompatible(
       ...extraHeaders,
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(22_000),
   });
 
   if (!res.ok) {
@@ -318,10 +318,13 @@ function extractJsonObject(raw: string): string {
   // Find outermost JSON object boundaries
   const firstBrace = candidate.indexOf("{");
   const lastBrace = candidate.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-    return candidate.slice(firstBrace, lastBrace + 1);
-  }
-  return candidate;
+  const sliced =
+    firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace
+      ? candidate.slice(firstBrace, lastBrace + 1)
+      : candidate;
+
+  // Strip trailing commas before } or ] that smaller models occasionally emit
+  return sliced.replace(/,\s*([}\]])/g, "$1");
 }
 
 // ---------------------------------------------------------------------------
@@ -352,7 +355,7 @@ export async function generateStructured<T extends z.ZodTypeAny>(params: {
     );
   }
 
-  const jsonSchema = z.toJSONSchema(schema);
+  const jsonSchema = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
   const schemaPrompt = `${prompt}
 
 --- STRICT OUTPUT FORMAT ---
@@ -504,8 +507,27 @@ ${JSON.stringify(jsonSchema, null, 2)}
             break;
           }
 
-          // JSON parse or Zod schema error -> fall back to next model
+          // Handle timeout / network errors with cooldown so hung models are skipped on subsequent steps
+          const isTimeoutOrNetwork =
+            err instanceof Error &&
+            (err.name === "TimeoutError" ||
+              err.name === "AbortError" ||
+              /timeout|aborted|fetch failed/i.test(err.message));
+
           const errMsg = err instanceof Error ? err.message : String(err);
+          if (isTimeoutOrNetwork) {
+            attempts.push({
+              provider: providerId,
+              model,
+              status: "timeout",
+              detail: errMsg.slice(0, 180),
+              latencyMs,
+            });
+            setCooldown(providerId, model, 5 * 60 * 1000, "Timeout");
+            break;
+          }
+
+          // JSON parse or Zod schema error -> fall back to next model
           attempts.push({
             provider: providerId,
             model,
