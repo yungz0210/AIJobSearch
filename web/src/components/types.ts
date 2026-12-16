@@ -11,7 +11,7 @@ import type {
   TailoredResumePayload,
 } from "@/lib/schemas";
 
-export type NavTab = "jobs" | "studio" | "market" | "employability" | "interview";
+export type NavTab = "jobs" | "studio" | "saved" | "market" | "employability" | "interview";
 
 export interface ProviderStatusInfo {
   id: ProviderId;
@@ -43,6 +43,23 @@ export interface StudioResult {
   traces: StepTrace[];
 }
 
+export interface SavedApplication {
+  id: string;
+  createdAt: string;
+  jobUrl?: string;
+  jobTitle: string;
+  company: string;
+  matchScore: number;
+  atsScore: number;
+  passedAts: boolean;
+  result: StudioResult;
+}
+
+export interface SavedJob {
+  savedAt: string;
+  job: JobListing;
+}
+
 export interface SharedAppProps {
   baseResume: string;
   setBaseResume: (val: string) => void;
@@ -56,6 +73,13 @@ export interface SharedAppProps {
   setJobSearchJobs: React.Dispatch<React.SetStateAction<JobListing[]>>;
   jobSearchStatuses: SourceStatus[];
   setJobSearchStatuses: (s: SourceStatus[]) => void;
+  savedApplications: SavedApplication[];
+  saveApplication: (result: StudioResult, jobUrl?: string) => void;
+  deleteSavedApplication: (id: string) => void;
+  savedJobs: SavedJob[];
+  toggleSaveJob: (job: JobListing) => void;
+  updateSavedJobDescription: (jobId: string, description: string) => void;
+  isJobSaved: (jobId: string) => boolean;
   marketCorpus: string;
   setMarketCorpus: (val: string) => void;
   navigateTo: (tab: NavTab) => void;
@@ -75,4 +99,28 @@ export async function safeJson<T>(res: Response): Promise<T & { error?: string }
   } catch {
     throw new Error(`Server returned HTTP ${res.status}: ${text.slice(0, 180) || res.statusText}`);
   }
+}
+
+export function triggerDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function openPrintWindow(html: string, fallbackFilename: string) {
+  const win = window.open("", "_blank", "width=900,height=1050");
+  if (!win) {
+    // Mobile browsers often block pop-ups; fall back to HTML download
+    triggerDownload(fallbackFilename, html, "text/html");
+    return;
+  }
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 350);
 }

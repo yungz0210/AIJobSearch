@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  BookmarkCheck,
   CheckCircle2,
   Download,
   FileText,
@@ -21,31 +22,7 @@ import type {
   ReviewFeedback,
   TailoredResumePayload,
 } from "@/lib/schemas";
-import { safeJson, type SharedAppProps, type StepTrace } from "./types";
-
-function triggerDownload(filename: string, content: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function openPrintWindow(html: string, fallbackFilename: string) {
-  const win = window.open("", "_blank", "width=900,height=1050");
-  if (!win) {
-    // Mobile browsers often block pop-ups; fall back to HTML download
-    triggerDownload(fallbackFilename, html, "text/html");
-    return;
-  }
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  setTimeout(() => win.print(), 350);
-}
+import { openPrintWindow, safeJson, triggerDownload, type SharedAppProps, type StepTrace, type StudioResult } from "./types";
 
 export function StudioView({
   baseResume,
@@ -56,12 +33,14 @@ export function StudioView({
   setSelectedJobUrl: setJobUrl,
   studioResult: result,
   setStudioResult: setResult,
+  saveApplication,
   navigateTo,
   providerKeys,
   preferredProvider,
   openSettings,
 }: SharedAppProps) {
   const [urlNotice, setUrlNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [maxRefinements, setMaxRefinements] = useState(1);
   const [uploading, setUploading] = useState(false);
   const [scraping, setScraping] = useState(false);
@@ -280,7 +259,7 @@ export function StudioView({
         traces.push({ step: `Refinement ${iteration}: ATS Review`, meta: step5.meta });
       }
 
-      setResult({
+      const finalResult: StudioResult = {
         jobAnalysis: step1.jobAnalysis,
         matchEvaluation: step2.matchEvaluation,
         tailoredResume: step3.tailoredResume,
@@ -291,7 +270,10 @@ export function StudioView({
         resumeMarkdown: step3.resumeMarkdown,
         coverLetterMarkdown: step4.coverLetterMarkdown,
         traces,
-      });
+      };
+      setResult(finalResult);
+      saveApplication(finalResult, jobUrl.trim() || undefined);
+      setSavedNotice(true);
       setPreviewTab("resume");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Pipeline failed");
@@ -538,7 +520,17 @@ export function StudioView({
               </div>
 
               {previewTab !== "analysis" && (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {savedNotice && (
+                    <button
+                      type="button"
+                      onClick={() => navigateTo("saved")}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                    >
+                      <BookmarkCheck className="h-3.5 w-3.5" />
+                      Auto-saved to Library →
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>

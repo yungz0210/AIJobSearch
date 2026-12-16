@@ -122,6 +122,14 @@ export function renderResumeHtml(payload: TailoredResumePayload): string {
     .project-item { margin-bottom: 4px; }
     .project-name { font-weight: 700; font-size: 9pt; color: #0f172a; }
     .project-desc { font-size: 8.5pt; color: #334155; }
+    @media (max-width: 600px) {
+      body { padding: 12px; font-size: 9.5pt; }
+      .candidate-name { font-size: 15pt; }
+      .experience-header, .two-col-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+      .experience-dates { text-align: left; }
+      .skills-grid, .skill-row, .skill-category, .skill-list { display: block; width: 100%; }
+      .skill-category { padding-bottom: 1px; margin-top: 4px; }
+    }
     @media print { body { padding: 0; font-size: 9pt; } .resume-container { max-width: 100%; } }
   </style>
 </head>
@@ -175,6 +183,11 @@ export function renderCoverLetterHtml(payload: CoverLetterPayload): string {
     .signoff { margin-top: 24px; }
     .closing-phrase { color: #334155; margin-bottom: 28px; }
     .sender-signature { font-weight: 700; font-size: 11pt; color: #0f172a; }
+    @media (max-width: 600px) {
+      body { padding: 14px; font-size: 9.8pt; }
+      .sender-name { font-size: 16pt; }
+      .letter-body p { text-align: left; }
+    }
     @media print { body { padding: 0; font-size: 10pt; } .letter-container { max-width: 100%; } }
   </style>
 </head>

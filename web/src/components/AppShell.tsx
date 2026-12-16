@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  Bookmark,
   FileText,
   Mic,
   Radar,
@@ -18,19 +19,29 @@ import { EmployabilityView } from "./EmployabilityView";
 import { InterviewView } from "./InterviewView";
 import { JobSearchView } from "./JobSearchView";
 import { MarketRadarView } from "./MarketRadarView";
+import { SavedLibraryView } from "./SavedLibraryView";
 import { SettingsModal } from "./SettingsModal";
 import { StudioView } from "./StudioView";
-import type { NavTab, ProviderStatusInfo, StudioResult } from "./types";
+import type {
+  NavTab,
+  ProviderStatusInfo,
+  SavedApplication,
+  SavedJob,
+  StudioResult,
+} from "./types";
 
 const STORAGE_KEYS = {
   resume: "aijobsearch_base_resume",
   keys: "aijobsearch_provider_keys",
   preferred: "aijobsearch_preferred_provider",
+  savedApps: "aijobsearch_saved_applications",
+  savedJobs: "aijobsearch_saved_jobs",
 };
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; subtitle: string; icon: typeof FileText }> = [
   { id: "jobs", label: "Job Finder", subtitle: "Live LinkedIn & Remote Boards", icon: Search },
   { id: "studio", label: "Application Studio", subtitle: "Tailored Resume & Cover Letter", icon: FileText },
+  { id: "saved", label: "Saved Library", subtitle: "Saved Resumes & Jobs", icon: Bookmark },
   { id: "market", label: "Market Radar", subtitle: "Skill Pulse & Salary Intel", icon: Radar },
   { id: "employability", label: "Employability", subtitle: "80/20 Gaps & 30/60/90 Sprints", icon: Target },
   { id: "interview", label: "Interview Simulator", subtitle: "Tough Gap STAR Drills", icon: Mic },
@@ -44,6 +55,8 @@ export function AppShell() {
   const [studioResult, setStudioResult] = useState<StudioResult | null>(null);
   const [jobSearchJobs, setJobSearchJobs] = useState<JobListing[]>([]);
   const [jobSearchStatuses, setJobSearchStatuses] = useState<SourceStatus[]>([]);
+  const [savedApplications, setSavedApplications] = useState<SavedApplication[]>([]);
+  const [savedJobs, setSavedJobs] = useState<SavedJob[]>([]);
   const [marketCorpus, setMarketCorpus] = useState("");
   const [providerKeys, setProviderKeys] = useState<ProviderKeys>({});
   const [preferredProvider, setPreferredProvider] = useState<ProviderId | "auto">("auto");
@@ -72,6 +85,18 @@ export function AppShell() {
 
         const savedPref = localStorage.getItem(STORAGE_KEYS.preferred) as ProviderId | "auto" | null;
         if (savedPref) setPreferredProvider(savedPref);
+
+        const savedAppsRaw = localStorage.getItem(STORAGE_KEYS.savedApps);
+        if (savedAppsRaw) {
+          const parsedApps = JSON.parse(savedAppsRaw) as SavedApplication[];
+          if (Array.isArray(parsedApps)) setSavedApplications(parsedApps);
+        }
+
+        const savedJobsRaw = localStorage.getItem(STORAGE_KEYS.savedJobs);
+        if (savedJobsRaw) {
+          const parsedJobs = JSON.parse(savedJobsRaw) as SavedJob[];
+          if (Array.isArray(parsedJobs)) setSavedJobs(parsedJobs);
+        }
       } catch {
         // ignore storage errors
       } finally {
@@ -117,6 +142,72 @@ export function AppShell() {
     }
   }, [providerKeys, preferredProvider, hydrated]);
 
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.savedApps, JSON.stringify(savedApplications.slice(0, 20)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [savedApplications, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.savedJobs, JSON.stringify(savedJobs.slice(0, 50)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [savedJobs, hydrated]);
+
+  const saveApplication = useCallback((result: StudioResult, jobUrl?: string) => {
+    const id =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    const entry: SavedApplication = {
+      id,
+      createdAt: new Date().toISOString(),
+      jobUrl,
+      jobTitle: result.jobAnalysis.title,
+      company: result.jobAnalysis.company,
+      matchScore: result.matchEvaluation.overall_score,
+      atsScore: result.review.ats_score,
+      passedAts: result.review.pass_review,
+      result,
+    };
+
+    setSavedApplications((prev) => [entry, ...prev].slice(0, 20));
+  }, []);
+
+  const deleteSavedApplication = useCallback((id: string) => {
+    setSavedApplications((prev) => prev.filter((a) => a.id !== id));
+  }, []);
+
+  const toggleSaveJob = useCallback((job: JobListing) => {
+    setSavedJobs((prev) => {
+      const exists = prev.some((item) => item.job.id === job.id);
+      if (exists) {
+        return prev.filter((item) => item.job.id !== job.id);
+      }
+      return [{ savedAt: new Date().toISOString(), job }, ...prev].slice(0, 50);
+    });
+  }, []);
+
+  const updateSavedJobDescription = useCallback((jobId: string, description: string) => {
+    setSavedJobs((prev) =>
+      prev.map((item) =>
+        item.job.id === jobId ? { ...item, job: { ...item.job, description } } : item
+      )
+    );
+  }, []);
+
+  const isJobSaved = useCallback(
+    (jobId: string) => savedJobs.some((item) => item.job.id === jobId),
+    [savedJobs]
+  );
+
   const refreshStatuses = useCallback(async () => {
     setRefreshingStatuses(true);
     try {
@@ -137,6 +228,7 @@ export function AppShell() {
   }, [providerKeys]);
 
   const readyCount = statuses.filter((s) => s.configuredTotal).length;
+  const savedCount = savedApplications.length + savedJobs.length;
 
   const sharedProps = {
     baseResume,
@@ -151,6 +243,13 @@ export function AppShell() {
     setJobSearchJobs,
     jobSearchStatuses,
     setJobSearchStatuses,
+    savedApplications,
+    saveApplication,
+    deleteSavedApplication,
+    savedJobs,
+    toggleSaveJob,
+    updateSavedJobDescription,
+    isJobSaved,
     marketCorpus,
     setMarketCorpus,
     navigateTo: setActiveTab,
@@ -197,17 +296,24 @@ export function AppShell() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left transition sm:gap-3 sm:px-3.5 sm:py-2.5 ${
+                  className={`flex shrink-0 items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition sm:gap-3 sm:px-3.5 sm:py-2.5 ${
                     active
                       ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200"
                       : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                   }`}
                 >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? "text-blue-600" : "text-slate-400"}`} />
-                  <div>
-                    <p className="text-xs font-semibold leading-tight sm:text-sm">{item.label}</p>
-                    <p className="hidden text-[11px] text-slate-500 lg:block">{item.subtitle}</p>
+                  <div className="flex items-center gap-2.5 sm:gap-3">
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? "text-blue-600" : "text-slate-400"}`} />
+                    <div>
+                      <p className="text-xs font-semibold leading-tight sm:text-sm">{item.label}</p>
+                      <p className="hidden text-[11px] text-slate-500 lg:block">{item.subtitle}</p>
+                    </div>
                   </div>
+                  {item.id === "saved" && savedCount > 0 && (
+                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      {savedCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -250,6 +356,7 @@ export function AppShell() {
         <main className="min-w-0 flex-1 p-3.5 sm:p-6 lg:p-8">
           {activeTab === "jobs" && <JobSearchView {...sharedProps} />}
           {activeTab === "studio" && <StudioView {...sharedProps} />}
+          {activeTab === "saved" && <SavedLibraryView {...sharedProps} />}
           {activeTab === "market" && <MarketRadarView {...sharedProps} />}
           {activeTab === "employability" && <EmployabilityView {...sharedProps} />}
           {activeTab === "interview" && <InterviewView {...sharedProps} />}

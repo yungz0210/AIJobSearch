@@ -4,6 +4,8 @@ import { useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Bookmark,
+  BookmarkCheck,
   Briefcase,
   Building2,
   ChevronDown,
@@ -16,6 +18,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { JobListing, JobSource, SourceStatus } from "@/lib/job-search";
+import { FormattedJobText } from "./FormattedJobText";
 import { safeJson, type SharedAppProps } from "./types";
 
 const LOCATION_PRESETS = [
@@ -42,6 +45,8 @@ export function JobSearchView({
   setJobSearchJobs: setJobs,
   jobSearchStatuses: sourceStatuses,
   setJobSearchStatuses: setSourceStatuses,
+  toggleSaveJob,
+  isJobSaved,
   setMarketCorpus,
   navigateTo,
 }: SharedAppProps) {
@@ -338,6 +343,28 @@ export function JobSearchView({
                   </div>
 
                   <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                    <button
+                      type="button"
+                      onClick={() => toggleSaveJob(job)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                        isJobSaved(job.id)
+                          ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                          : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      {isJobSaved(job.id) ? (
+                        <>
+                          <BookmarkCheck className="h-3.5 w-3.5" />
+                          Saved
+                        </>
+                      ) : (
+                        <>
+                          <Bookmark className="h-3.5 w-3.5" />
+                          Save
+                        </>
+                      )}
+                    </button>
+
                     <a
                       href={job.url}
                       target="_blank"
@@ -373,16 +400,14 @@ export function JobSearchView({
                 </div>
 
                 {isExpanded && (
-                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700">
+                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
                     {isLoadingDetail ? (
-                      <div className="flex items-center gap-2 text-slate-500">
+                      <div className="flex items-center gap-2 text-xs text-slate-500">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Loading full job description...
                       </div>
-                    ) : job.description ? (
-                      <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap font-sans">{job.description}</pre>
                     ) : (
-                      <p className="text-slate-500">No description preview available.</p>
+                      <FormattedJobText text={job.description} />
                     )}
                   </div>
                 )}
