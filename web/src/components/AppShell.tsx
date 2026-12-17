@@ -34,12 +34,13 @@ const STORAGE_KEYS = {
   resume: "aijobsearch_base_resume",
   keys: "aijobsearch_provider_keys",
   preferred: "aijobsearch_preferred_provider",
+  rapidapi: "aijobsearch_rapidapi_key",
   savedApps: "aijobsearch_saved_applications",
   savedJobs: "aijobsearch_saved_jobs",
 };
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; subtitle: string; icon: typeof FileText }> = [
-  { id: "jobs", label: "Job Finder", subtitle: "Live LinkedIn & Remote Boards", icon: Search },
+  { id: "jobs", label: "Job Finder", subtitle: "JobStreet, LinkedIn & Remote", icon: Search },
   { id: "studio", label: "Application Studio", subtitle: "Tailored Resume & Cover Letter", icon: FileText },
   { id: "saved", label: "Saved Library", subtitle: "Saved Resumes & Jobs", icon: Bookmark },
   { id: "market", label: "Market Radar", subtitle: "Skill Pulse & Salary Intel", icon: Radar },
@@ -53,6 +54,7 @@ export function AppShell() {
   const [selectedJobText, setSelectedJobText] = useState("");
   const [selectedJobUrl, setSelectedJobUrl] = useState("");
   const [studioResult, setStudioResult] = useState<StudioResult | null>(null);
+  const [activeSavedAppId, setActiveSavedAppId] = useState<string | null>(null);
   const [jobSearchJobs, setJobSearchJobs] = useState<JobListing[]>([]);
   const [jobSearchStatuses, setJobSearchStatuses] = useState<SourceStatus[]>([]);
   const [savedApplications, setSavedApplications] = useState<SavedApplication[]>([]);
@@ -60,6 +62,7 @@ export function AppShell() {
   const [marketCorpus, setMarketCorpus] = useState("");
   const [providerKeys, setProviderKeys] = useState<ProviderKeys>({});
   const [preferredProvider, setPreferredProvider] = useState<ProviderId | "auto">("auto");
+  const [rapidApiKey, setRapidApiKey] = useState("");
   const [marketReport, setMarketReport] = useState<MarketDemandReport | null>(null);
   const [roadmap, setRoadmap] = useState<EmployabilityRoadmap | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -85,6 +88,9 @@ export function AppShell() {
 
         const savedPref = localStorage.getItem(STORAGE_KEYS.preferred) as ProviderId | "auto" | null;
         if (savedPref) setPreferredProvider(savedPref);
+
+        const savedRapid = localStorage.getItem(STORAGE_KEYS.rapidapi);
+        if (savedRapid) setRapidApiKey(savedRapid);
 
         const savedAppsRaw = localStorage.getItem(STORAGE_KEYS.savedApps);
         if (savedAppsRaw) {
@@ -137,10 +143,11 @@ export function AppShell() {
     try {
       localStorage.setItem(STORAGE_KEYS.keys, JSON.stringify(providerKeys));
       localStorage.setItem(STORAGE_KEYS.preferred, preferredProvider);
+      localStorage.setItem(STORAGE_KEYS.rapidapi, rapidApiKey);
     } catch {
       // ignore
     }
-  }, [providerKeys, preferredProvider, hydrated]);
+  }, [providerKeys, preferredProvider, rapidApiKey, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -160,7 +167,7 @@ export function AppShell() {
     }
   }, [savedJobs, hydrated]);
 
-  const saveApplication = useCallback((result: StudioResult, jobUrl?: string) => {
+  const saveApplication = useCallback((result: StudioResult, jobUrl?: string): string => {
     const id =
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
@@ -179,11 +186,34 @@ export function AppShell() {
     };
 
     setSavedApplications((prev) => [entry, ...prev].slice(0, 20));
+    setActiveSavedAppId(id);
+    return id;
   }, []);
 
-  const deleteSavedApplication = useCallback((id: string) => {
-    setSavedApplications((prev) => prev.filter((a) => a.id !== id));
+  const updateSavedApplication = useCallback((id: string, updated: StudioResult) => {
+    setSavedApplications((prev) =>
+      prev.map((app) =>
+        app.id === id
+          ? {
+              ...app,
+              jobTitle: updated.jobAnalysis.title,
+              company: updated.jobAnalysis.company,
+              result: updated,
+            }
+          : app
+      )
+    );
   }, []);
+
+  const deleteSavedApplication = useCallback(
+    (id: string) => {
+      setSavedApplications((prev) => prev.filter((a) => a.id !== id));
+      if (activeSavedAppId === id) {
+        setActiveSavedAppId(null);
+      }
+    },
+    [activeSavedAppId]
+  );
 
   const toggleSaveJob = useCallback((job: JobListing) => {
     setSavedJobs((prev) => {
@@ -239,12 +269,15 @@ export function AppShell() {
     setSelectedJobUrl,
     studioResult,
     setStudioResult,
+    activeSavedAppId,
+    setActiveSavedAppId,
     jobSearchJobs,
     setJobSearchJobs,
     jobSearchStatuses,
     setJobSearchStatuses,
     savedApplications,
     saveApplication,
+    updateSavedApplication,
     deleteSavedApplication,
     savedJobs,
     toggleSaveJob,
@@ -255,6 +288,7 @@ export function AppShell() {
     navigateTo: setActiveTab,
     providerKeys,
     preferredProvider,
+    rapidApiKey,
     marketReport,
     setMarketReport,
     roadmap,
@@ -373,6 +407,8 @@ export function AppShell() {
         setProviderKeys={setProviderKeys}
         preferredProvider={preferredProvider}
         setPreferredProvider={setPreferredProvider}
+        rapidApiKey={rapidApiKey}
+        setRapidApiKey={setRapidApiKey}
         statuses={statuses}
         onRefreshStatuses={refreshStatuses}
         refreshing={refreshingStatuses}

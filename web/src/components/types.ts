@@ -69,12 +69,15 @@ export interface SharedAppProps {
   setSelectedJobUrl: (val: string) => void;
   studioResult: StudioResult | null;
   setStudioResult: (r: StudioResult | null) => void;
+  activeSavedAppId: string | null;
+  setActiveSavedAppId: (id: string | null) => void;
   jobSearchJobs: JobListing[];
   setJobSearchJobs: React.Dispatch<React.SetStateAction<JobListing[]>>;
   jobSearchStatuses: SourceStatus[];
   setJobSearchStatuses: (s: SourceStatus[]) => void;
   savedApplications: SavedApplication[];
-  saveApplication: (result: StudioResult, jobUrl?: string) => void;
+  saveApplication: (result: StudioResult, jobUrl?: string) => string;
+  updateSavedApplication: (id: string, updated: StudioResult) => void;
   deleteSavedApplication: (id: string) => void;
   savedJobs: SavedJob[];
   toggleSaveJob: (job: JobListing) => void;
@@ -85,6 +88,7 @@ export interface SharedAppProps {
   navigateTo: (tab: NavTab) => void;
   providerKeys: ProviderKeys;
   preferredProvider: ProviderId | "auto";
+  rapidApiKey: string;
   marketReport: MarketDemandReport | null;
   setMarketReport: (r: MarketDemandReport | null) => void;
   roadmap: EmployabilityRoadmap | null;
@@ -114,7 +118,6 @@ export function triggerDownload(filename: string, content: string, mime: string)
 export function openPrintWindow(html: string, fallbackFilename: string) {
   const win = window.open("", "_blank", "width=900,height=1050");
   if (!win) {
-    // Mobile browsers often block pop-ups; fall back to HTML download
     triggerDownload(fallbackFilename, html, "text/html");
     return;
   }
@@ -123,4 +126,57 @@ export function openPrintWindow(html: string, fallbackFilename: string) {
   win.document.close();
   win.focus();
   setTimeout(() => win.print(), 350);
+}
+
+export function formatPlainCoverLetter(cl: CoverLetterPayload): string {
+  return [
+    `Dear ${cl.recipient_name || "Hiring Team"},`,
+    "",
+    cl.opening_paragraph,
+    "",
+    ...(cl.body_paragraphs || []).flatMap((p) => [p, ""]),
+    cl.call_to_action,
+    "",
+    "Sincerely,",
+    cl.sender_name,
+  ].join("\n");
+}
+
+export function formatPlainResume(r: TailoredResumePayload): string {
+  const c = r.contact_info;
+  const contacts = [c.email, c.phone, c.location, c.linkedin, c.github, c.website].filter(Boolean);
+  const lines: string[] = [c.full_name, contacts.join(" | "), ""];
+
+  if (r.summary) {
+    lines.push("PROFESSIONAL SUMMARY", r.summary, "");
+  }
+  if (r.work_experience?.length) {
+    lines.push("EXPERIENCE");
+    for (const exp of r.work_experience) {
+      lines.push(`${exp.role} | ${exp.company}${exp.location ? ` (${exp.location})` : ""} — ${exp.dates}`);
+      for (const b of exp.achievements || []) lines.push(`• ${b}`);
+      lines.push("");
+    }
+  }
+  if (r.technical_skills?.length) {
+    lines.push("SKILLS");
+    for (const s of r.technical_skills) {
+      lines.push(`${s.category}: ${s.skills.join(", ")}`);
+    }
+    lines.push("");
+  }
+  if (r.education?.length) {
+    lines.push("EDUCATION");
+    for (const e of r.education) {
+      lines.push(`${e.degree} — ${e.institution} (${e.graduation_year})${e.details ? ` | ${e.details}` : ""}`);
+    }
+    lines.push("");
+  }
+  if (r.certifications_or_projects?.length) {
+    lines.push("PROJECTS & CERTIFICATIONS");
+    for (const p of r.certifications_or_projects) {
+      lines.push(`${p.name}: ${p.description}${p.url ? ` (${p.url})` : ""}`);
+    }
+  }
+  return lines.join("\n").trim();
 }

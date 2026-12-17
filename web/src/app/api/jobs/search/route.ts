@@ -11,6 +11,7 @@ export async function POST(req: NextRequest) {
       sources?: JobSource[];
       remoteOnly?: boolean;
       limit?: number;
+      rapidApiKey?: string;
     };
 
     const query = body.query?.trim() || "";
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
       sources: body.sources,
       remoteOnly: Boolean(body.remoteOnly),
       limit: Math.min(Math.max(Number(body.limit) || 10, 1), 20),
+      rapidApiKey: body.rapidApiKey,
     });
 
     return NextResponse.json(result);

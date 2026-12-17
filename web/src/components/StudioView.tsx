@@ -4,17 +4,27 @@ import { useState } from "react";
 import {
   AlertTriangle,
   BookmarkCheck,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
+  Eye,
   FileText,
   Globe,
   Loader2,
+  Pencil,
   Printer,
   Search,
   Sparkles,
   Upload,
 } from "lucide-react";
 import type { RouterMeta } from "@/lib/ai-router";
+import {
+  renderCoverLetterHtml,
+  renderCoverLetterMarkdown,
+  renderResumeHtml,
+  renderResumeMarkdown,
+} from "@/lib/renderer";
 import type {
   CoverLetterPayload,
   JobAnalysis,
@@ -22,7 +32,17 @@ import type {
   ReviewFeedback,
   TailoredResumePayload,
 } from "@/lib/schemas";
-import { openPrintWindow, safeJson, triggerDownload, type SharedAppProps, type StepTrace, type StudioResult } from "./types";
+import { CoverLetterEditor, ResumeEditor } from "./DocumentEditor";
+import {
+  formatPlainCoverLetter,
+  formatPlainResume,
+  openPrintWindow,
+  safeJson,
+  triggerDownload,
+  type SharedAppProps,
+  type StepTrace,
+  type StudioResult,
+} from "./types";
 
 export function StudioView({
   baseResume,
@@ -33,7 +53,9 @@ export function StudioView({
   setSelectedJobUrl: setJobUrl,
   studioResult: result,
   setStudioResult: setResult,
+  activeSavedAppId,
   saveApplication,
+  updateSavedApplication,
   navigateTo,
   providerKeys,
   preferredProvider,
@@ -48,6 +70,53 @@ export function StudioView({
   const [progress, setProgress] = useState<{ label: string; pct: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [previewTab, setPreviewTab] = useState<"resume" | "cover" | "analysis">("resume");
+  const [editingMode, setEditingMode] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState(false);
+
+  const handleCopyPlain = async () => {
+    if (!result || previewTab === "analysis") return;
+    const text =
+      previewTab === "resume"
+        ? formatPlainResume(result.tailoredResume)
+        : formatPlainCoverLetter(result.coverLetter);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedNotice(true);
+      setTimeout(() => setCopiedNotice(false), 2000);
+    } catch {
+      setError("Could not access clipboard — please copy from Markdown download.");
+    }
+  };
+
+  const handleSaveEditedResume = (updatedResume: TailoredResumePayload) => {
+    if (!result) return;
+    const updatedResult: StudioResult = {
+      ...result,
+      tailoredResume: updatedResume,
+      resumeHtml: renderResumeHtml(updatedResume),
+      resumeMarkdown: renderResumeMarkdown(updatedResume),
+    };
+    setResult(updatedResult);
+    if (activeSavedAppId) {
+      updateSavedApplication(activeSavedAppId, updatedResult);
+    }
+    setEditingMode(false);
+  };
+
+  const handleSaveEditedCoverLetter = (updatedCover: CoverLetterPayload) => {
+    if (!result) return;
+    const updatedResult: StudioResult = {
+      ...result,
+      coverLetter: updatedCover,
+      coverLetterHtml: renderCoverLetterHtml(updatedCover),
+      coverLetterMarkdown: renderCoverLetterMarkdown(updatedCover),
+    };
+    setResult(updatedResult);
+    if (activeSavedAppId) {
+      updateSavedApplication(activeSavedAppId, updatedResult);
+    }
+    setEditingMode(false);
+  };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -507,7 +576,10 @@ export function StudioView({
                   <button
                     key={id}
                     type="button"
-                    onClick={() => setPreviewTab(id)}
+                    onClick={() => {
+                      setPreviewTab(id);
+                      setEditingMode(false);
+                    }}
                     className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                       previewTab === id
                         ? "bg-slate-900 text-white"
@@ -531,6 +603,40 @@ export function StudioView({
                       Auto-saved to Library →
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setEditingMode((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                      editingMode
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {editingMode ? (
+                      <>
+                        <Eye className="h-3.5 w-3.5" /> Preview
+                      </>
+                    ) : (
+                      <>
+                        <Pencil className="h-3.5 w-3.5" /> Edit
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyPlain}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    {copiedNotice ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-600" /> Copied!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" /> Copy Text
+                      </>
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -575,21 +681,35 @@ export function StudioView({
             </div>
 
             <div className="p-3 sm:p-5">
-              {previewTab === "resume" && (
-                <iframe
-                  title="Tailored Resume Preview"
-                  srcDoc={result.resumeHtml}
-                  className="h-[500px] w-full rounded-xl border border-slate-200 bg-white sm:h-[740px]"
-                />
-              )}
+              {previewTab === "resume" &&
+                (editingMode ? (
+                  <ResumeEditor
+                    value={result.tailoredResume}
+                    onSave={handleSaveEditedResume}
+                    onCancel={() => setEditingMode(false)}
+                  />
+                ) : (
+                  <iframe
+                    title="Tailored Resume Preview"
+                    srcDoc={result.resumeHtml}
+                    className="h-[500px] w-full rounded-xl border border-slate-200 bg-white sm:h-[740px]"
+                  />
+                ))}
 
-              {previewTab === "cover" && (
-                <iframe
-                  title="Cover Letter Preview"
-                  srcDoc={result.coverLetterHtml}
-                  className="h-[460px] w-full rounded-xl border border-slate-200 bg-white sm:h-[660px]"
-                />
-              )}
+              {previewTab === "cover" &&
+                (editingMode ? (
+                  <CoverLetterEditor
+                    value={result.coverLetter}
+                    onSave={handleSaveEditedCoverLetter}
+                    onCancel={() => setEditingMode(false)}
+                  />
+                ) : (
+                  <iframe
+                    title="Cover Letter Preview"
+                    srcDoc={result.coverLetterHtml}
+                    className="h-[460px] w-full rounded-xl border border-slate-200 bg-white sm:h-[660px]"
+                  />
+                ))}
 
               {previewTab === "analysis" && (
                 <div className="space-y-5">

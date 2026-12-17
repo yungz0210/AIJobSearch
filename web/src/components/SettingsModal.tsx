@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { ExternalLink, RefreshCw, ShieldCheck, X, Zap } from "lucide-react";
+import { Briefcase, ExternalLink, RefreshCw, ShieldCheck, X, Zap } from "lucide-react";
 import type { ProviderId, ProviderKeys } from "@/lib/ai-router";
 import type { ProviderStatusInfo } from "./types";
 
@@ -12,6 +12,8 @@ interface SettingsModalProps {
   setProviderKeys: (keys: ProviderKeys) => void;
   preferredProvider: ProviderId | "auto";
   setPreferredProvider: (p: ProviderId | "auto") => void;
+  rapidApiKey: string;
+  setRapidApiKey: (key: string) => void;
   statuses: ProviderStatusInfo[];
   onRefreshStatuses: () => void;
   refreshing: boolean;
@@ -24,6 +26,8 @@ export function SettingsModal({
   setProviderKeys,
   preferredProvider,
   setPreferredProvider,
+  rapidApiKey,
+  setRapidApiKey,
   statuses,
   onRefreshStatuses,
   refreshing,
@@ -58,10 +62,10 @@ export function SettingsModal({
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg">
-                Free AI Fallback Router Settings
+                Free AI &amp; Job Board Settings
               </h2>
               <p className="text-xs text-slate-500">
-                Auto-switches across free tiers when quota or rate limits (429) hit
+                Auto-switches across free AI tiers when quota or rate limits (429) hit
               </p>
             </div>
           </div>
@@ -102,7 +106,7 @@ export function SettingsModal({
           {/* Provider Cards */}
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-800">Provider Keys (BYOK + Server Env)</h3>
+              <h3 className="text-sm font-semibold text-slate-800">AI Provider Keys (BYOK + Server Env)</h3>
               <button
                 type="button"
                 onClick={onRefreshStatuses}
@@ -156,7 +160,7 @@ export function SettingsModal({
                           ? "gsk_..."
                           : "csk-..."
                   }
-                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:text-sm"
                 />
 
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -179,6 +183,41 @@ export function SettingsModal({
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Optional JSearch RapidAPI Key for JobStreet MY + LinkedIn MY */}
+          <div className="rounded-xl border border-slate-200 p-3.5 sm:p-4">
+            <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Briefcase className="h-4 w-4 text-blue-600" />
+                  <span className="font-semibold text-slate-900">
+                    JobStreet &amp; LinkedIn MY Aggregator (JSearch / RapidAPI)
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                    Optional Free Tier
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Pulls live JobStreet Malaysia, LinkedIn MY, and Indeed MY jobs directly inside Job Finder without Cloudflare/429 blocks.
+                </p>
+              </div>
+              <a
+                href="https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+              >
+                Free JSearch Key <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+            <input
+              type="password"
+              value={rapidApiKey}
+              onChange={(e) => setRapidApiKey(e.target.value)}
+              placeholder="RapidAPI X-RapidAPI-Key (optional)"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:text-sm"
+            />
           </div>
 
           <p className="text-xs text-slate-500">

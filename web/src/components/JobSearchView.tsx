@@ -29,14 +29,51 @@ const LOCATION_PRESETS = [
   "Johor Bahru, Malaysia",
   "Malaysia",
   "Singapore",
-  "Remote (Global)",
+  "APAC (Remote)",
+  "United Kingdom",
+  "United States",
+  "Remote (Worldwide)",
 ];
 
 const SOURCE_OPTIONS: Array<{ id: JobSource; label: string }> = [
   { id: "linkedin", label: "LinkedIn" },
-  { id: "remotive", label: "Remotive (Remote)" },
-  { id: "jobicy", label: "Jobicy (Remote)" },
+  { id: "jsearch", label: "JobStreet & LinkedIn (JSearch)" },
+  { id: "jobicy", label: "Jobicy (Regional / APAC)" },
+  { id: "himalayas", label: "Himalayas (Worldwide)" },
+  { id: "remotive", label: "Remotive (Region-Filtered)" },
 ];
+
+function buildDirectBoardLinks(query: string, loc: string) {
+  const q = query.trim() || "Software Engineer";
+  const where = loc.trim() || "Kuala Lumpur";
+  const roleSlug = q.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const whereClean = where.split(",")[0].trim();
+  const whereSlug = whereClean.replace(/\s+/g, "-");
+  const isSg = /singapore/i.test(where);
+
+  return [
+    {
+      label: isSg ? "JobStreet SG" : "JobStreet MY",
+      url: isSg
+        ? `https://sg.jobstreet.com/${roleSlug}-jobs`
+        : `https://my.jobstreet.com/${roleSlug}-jobs/in-${encodeURIComponent(whereSlug)}`,
+    },
+    {
+      label: isSg ? "LinkedIn SG" : "LinkedIn MY",
+      url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(q)}&location=${encodeURIComponent(where)}`,
+    },
+    {
+      label: isSg ? "Indeed SG" : "Indeed MY",
+      url: isSg
+        ? `https://sg.indeed.com/jobs?q=${encodeURIComponent(q)}&l=${encodeURIComponent(whereClean)}`
+        : `https://malaysia.indeed.com/jobs?q=${encodeURIComponent(q)}&l=${encodeURIComponent(whereClean)}`,
+    },
+    {
+      label: "Hiredly MY",
+      url: `https://my.hiredly.com/jobs?keyword=${encodeURIComponent(q)}`,
+    },
+  ];
+}
 
 export function JobSearchView({
   setSelectedJobText,
@@ -48,18 +85,29 @@ export function JobSearchView({
   toggleSaveJob,
   isJobSaved,
   setMarketCorpus,
+  rapidApiKey,
+  openSettings,
   navigateTo,
 }: SharedAppProps) {
   const [query, setQuery] = useState("Software Engineer");
   const [location, setLocation] = useState("Kuala Lumpur, Malaysia");
   const [customLocation, setCustomLocation] = useState("");
-  const [sources, setSources] = useState<JobSource[]>(["linkedin", "remotive", "jobicy"]);
+  const [sources, setSources] = useState<JobSource[]>([
+    "linkedin",
+    "jsearch",
+    "jobicy",
+    "himalayas",
+    "remotive",
+  ]);
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
   const [tailoringId, setTailoringId] = useState<string | null>(null);
+
+  const activeLocation = customLocation.trim() || location;
+  const directLinks = buildDirectBoardLinks(query, activeLocation);
 
   const toggleSource = (src: JobSource) => {
     setSources((prev) =>
@@ -74,16 +122,16 @@ export function JobSearchView({
     setError(null);
     setExpandedId(null);
     try {
-      const targetLocation = customLocation.trim() || location;
       const res = await fetch("/api/jobs/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: query.trim(),
-          location: targetLocation,
+          location: activeLocation,
           sources,
           remoteOnly,
           limit: 10,
+          rapidApiKey,
         }),
       });
       const data = await safeJson<{ jobs?: JobListing[]; sourceStatuses?: SourceStatus[] }>(res);
@@ -171,12 +219,12 @@ export function JobSearchView({
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Live Job Finder</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Search active openings across LinkedIn, Remotive, and Jobicy — then load any posting directly into Application Studio or Market Radar.
+          Region-filtered search across LinkedIn, JobStreet (via JSearch), APAC &amp; Worldwide boards — zero unrelated USA-only spam when searching Malaysia.
         </p>
       </div>
 
       {/* Search Bar */}
-      <form onSubmit={handleSearch} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+      <form onSubmit={handleSearch} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
         <div className="grid gap-4 md:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -187,18 +235,18 @@ export function JobSearchView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="e.g. Software Engineer, AI Engineer, Product Manager"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-blue-500 focus:outline-none sm:text-sm"
             />
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Location Preset
+              Country / Region
             </label>
             <select
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-blue-500 focus:outline-none sm:text-sm"
             >
               {LOCATION_PRESETS.map((loc) => (
                 <option key={loc} value={loc}>
@@ -210,14 +258,14 @@ export function JobSearchView({
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Custom Location (Optional)
+              Custom City / Country (Optional)
             </label>
             <input
               type="text"
               value={customLocation}
               onChange={(e) => setCustomLocation(e.target.value)}
-              placeholder="Override preset, e.g. Tokyo or London"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+              placeholder="Override preset, e.g. Petaling Jaya"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-base text-slate-900 focus:border-blue-500 focus:outline-none sm:text-sm"
             />
           </div>
         </div>
@@ -237,7 +285,7 @@ export function JobSearchView({
               </label>
             ))}
 
-            <label className="ml-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
               <input
                 type="checkbox"
                 checked={remoteOnly}
@@ -251,11 +299,36 @@ export function JobSearchView({
           <button
             type="submit"
             disabled={loading || !query.trim()}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60 sm:w-auto"
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
             {loading ? "Searching Live Boards..." : "Search Live Jobs"}
           </button>
+        </div>
+
+        {/* 1-Click Direct Launchers for Malaysia / SG Job Boards */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+          <span className="text-xs font-semibold text-slate-500">Open directly in:</span>
+          {directLinks.map((lnk) => (
+            <a
+              key={lnk.label}
+              href={lnk.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+            >
+              {lnk.label} <ExternalLink className="h-3 w-3" />
+            </a>
+          ))}
+          {!rapidApiKey && (
+            <button
+              type="button"
+              onClick={openSettings}
+              className="ml-auto text-xs font-medium text-blue-600 hover:underline"
+            >
+              + Enable live JobStreet MY feed (free JSearch key)
+            </button>
+          )}
         </div>
       </form>
 
@@ -279,7 +352,7 @@ export function JobSearchView({
                     : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
                 }`}
               >
-                {st.source}: {st.error ? `unavailable (${st.error})` : `${st.count} jobs`}
+                {st.source}: {st.error ? st.error : `${st.count} jobs`}
               </span>
             ))}
           </div>
@@ -306,19 +379,21 @@ export function JobSearchView({
             const isLoadingDetail = loadingDetailId === job.id;
             const isTailoring = tailoringId === job.id;
             const badgeColor =
-              job.source === "linkedin"
+              job.source === "linkedin" || job.source === "jsearch"
                 ? "bg-blue-50 text-blue-700"
                 : job.source === "remotive"
                   ? "bg-purple-50 text-purple-700"
-                  : "bg-teal-50 text-teal-700";
+                  : job.source === "himalayas"
+                    ? "bg-indigo-50 text-indigo-700"
+                    : "bg-teal-50 text-teal-700";
 
             return (
-              <div key={job.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-slate-300">
+              <div key={job.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-slate-300 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${badgeColor}`}>
-                        {job.source}
+                        {job.publisher || job.source}
                       </span>
                       <span className="text-xs text-slate-400">{job.postedAt}</span>
                       {job.salary && (
@@ -417,12 +492,24 @@ export function JobSearchView({
         </div>
       )}
 
+      {!loading && jobs.length === 0 && sourceStatuses.length > 0 && (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+          <Briefcase className="mx-auto h-8 w-8 text-slate-300" />
+          <p className="mt-2 text-sm font-semibold text-slate-700">
+            No matching openings found for &ldquo;{activeLocation}&rdquo; right now
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Try opening <strong>JobStreet MY</strong> or <strong>LinkedIn MY</strong> directly above and pasting any job link/description into Application Studio, or add a free JSearch key in Settings.
+          </p>
+        </div>
+      )}
+
       {!loading && jobs.length === 0 && sourceStatuses.length === 0 && (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
           <Briefcase className="mx-auto h-8 w-8 text-slate-300" />
           <p className="mt-2 text-sm font-semibold text-slate-700">Ready to search live job boards</p>
           <p className="mt-1 text-xs text-slate-500">
-            Enter a role like &ldquo;Software Engineer&rdquo; or &ldquo;AI Engineer&rdquo; and click Search Live Jobs.
+            Select Kuala Lumpur, Singapore, or Remote and click Search Live Jobs — or launch JobStreet MY / LinkedIn MY directly above.
           </p>
         </div>
       )}
